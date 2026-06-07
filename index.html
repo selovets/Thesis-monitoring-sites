@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>M&E Dashboard | Real-Time Sync | ECD Workforce Study</title>
+    <!-- Bootstrap 5 + Icons + Fonts + Chart.js -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body {
+            background: linear-gradient(135deg, #eef5f7 0%, #e0eef2 100%);
+            transition: all 0.3s ease;
+        }
+        body.dark-mode {
+            background: linear-gradient(135deg, #0f2125 0%, #1a2f33 100%);
+            color: #eef2f5;
+        }
+        body.dark-mode .card, body.dark-mode .sidebar-glass, body.dark-mode .glass-header, body.dark-mode .footer-glass {
+            background: rgba(30, 50, 55, 0.85) !important;
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: #f0f3f4;
+        }
+        body.dark-mode .table, body.dark-mode .table-striped>tbody>tr:nth-of-type(odd)>* {
+            background-color: #2a4448;
+            color: #eef2f5;
+        }
+        body.dark-mode .text-muted { color: #bdd4d9 !important; }
+        .sidebar-glass {
+            background: rgba(255,255,255,0.75);
+            backdrop-filter: blur(16px);
+            border-radius: 32px;
+            box-shadow: 0 20px 35px -12px rgba(0,0,0,0.15);
+            transition: all 0.2s;
+            border: 1px solid rgba(255,255,255,0.5);
+        }
+        .glass-header {
+            background: linear-gradient(115deg, #0b4f3c 0%, #1f8a5c 100%);
+            border-radius: 32px;
+            box-shadow: 0 25px 40px -12px rgba(0,0,0,0.25);
+            color: white;
+            position: relative;
+            overflow: hidden;
+        }
+        .glass-header::after {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -20%;
+            width: 60%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0) 70%);
+            transform: rotate(25deg);
+            pointer-events: none;
+        }
+        .card-elegant {
+            background: rgba(255,255,255,0.9);
+            backdrop-filter: blur(8px);
+            border-radius: 28px;
+            border: none;
+            transition: all 0.3s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+            box-shadow: 0 10px 25px -8px rgba(0,0,0,0.1);
+        }
+        .card-elegant:hover { transform: translateY(-6px); box-shadow: 0 25px 35px -12px rgba(0,0,0,0.2); }
+        .stat-number { font-size: 2.6rem; font-weight: 800; background: linear-gradient(135deg, #1f6e43, #2b9b6e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .dark-mode .stat-number { background: linear-gradient(135deg, #7ee0b0, #c3ffe0); -webkit-background-clip: text; background-clip: text; }
+        .gold-text { color: #d4af37; }
+        .silver-text { color: #b0c4de; }
+        .bronze-text { color: #cd7f56; }
+        .qual-card { border-left: 5px solid #ffb74d; background: rgba(255,245,235,0.6); }
+        .dark-mode .qual-card { background: rgba(45, 70, 65, 0.7); border-left-color: #ffb74d; }
+        .scroll-top {
+            position: fixed; bottom: 30px; right: 30px; background: #1f6e43; color: white; width: 50px; height: 50px;
+            border-radius: 30px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.2); z-index: 999; backdrop-filter: blur(4px);
+            transition: all 0.2s;
+        }
+        .scroll-top:hover { transform: scale(1.08); background: #0f553a; }
+        .date-badge { background: rgba(0,0,0,0.35); border-radius: 60px; padding: 6px 14px; font-weight: 500; font-size: 0.8rem; }
+        .sync-badge { position: fixed; bottom: 20px; left: 20px; background: #28a745; color: white; padding: 8px 15px; border-radius: 20px; font-size: 12px; z-index: 1000; }
+        .footer-glass { background: rgba(255,255,255,0.7); backdrop-filter: blur(8px); border-radius: 24px; }
+        @media (max-width: 768px) { .stat-number { font-size: 1.8rem; } }
+        input:focus, select:focus { box-shadow: 0 0 0 3px rgba(31,110,67,0.3); outline: none; }
+        .timeline-chip { background: #e9ecef; border-radius: 50px; padding: 4px 12px; font-size: 0.7rem; font-weight: 600; }
+        .history-log { max-height: 250px; overflow-y: auto; font-size: 0.8rem; }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid px-3 py-3">
+    <div class="row g-4">
+        <!-- SIDEBAR -->
+        <div class="col-lg-2 col-md-3">
+            <div class="sidebar-glass p-3 sticky-lg-top" style="top: 20px;">
+                <div class="text-center mb-4">
+                    <i class="fas fa-cloud-upload-alt fa-2x" style="color: #1f6e43;"></i>
+                    <h5 class="mt-2 fw-bold">M&E Command</h5>
+                    <span class="badge bg-success sync-badge" style="position: relative; bottom: auto; left: auto; display: inline-block; margin-top: 5px;"><i class="fas fa-sync-alt"></i> Live Sync</span>
+                </div>
+                <ul class="nav nav-pills flex-column navbar-side">
+                    <li class="nav-item"><a class="nav-link active" href="#" data-section="dashboard"><i class="fas fa-tachometer-alt me-2"></i>Dashboard</a></li>
+                    <li class="nav-item"><a class="nav-link" href="#" data-section="data-entry"><i class="fas fa-pen-alt me-2"></i>Quantitative Entry</a></li>
+                    <li class="nav-item"><a class="nav-link" href="#" data-section="qualitative"><i class="fas fa-comments me-2"></i>Qualitative Tracker</a></li>
+                    <li class="nav-item"><a class="nav-link" href="#" data-section="rankings"><i class="fas fa-trophy me-2"></i>Rankings</a></li>
+                    <li class="nav-item"><a class="nav-link" href="#" data-section="history"><i class="fas fa-history me-2"></i>History Log</a></li>
+                    <li class="nav-item"><hr></li>
+                    <li><button id="darkModeToggle" class="btn btn-outline-secondary w-100 mt-2"><i class="fas fa-moon me-2"></i>Dark Mode</button></li>
+                </ul>
+                <div class="mt-4 small text-muted text-center">
+                    <i class="fas fa-calendar-alt"></i> Start: May 27, 2026<br>
+                    <span id="syncStatusText">🟢 Cloud Synced</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN CONTENT -->
+        <div class="col-lg-10 col-md-9">
+            <!-- HEADER -->
+            <div class="glass-header p-4 mb-4">
+                <div class="d-flex justify-content-between align-items-start flex-wrap">
+                    <div>
+                        <h5 class="mb-0">Menelik II Medical and Health Science College</h5>
+                        <p class="mb-1 opacity-75">Department of Public Health Nutrition</p>
+                        <h2 class="fw-bold mt-2" style="font-size:1.7rem;">Research Data Collection Monitoring Dashboard</h2>
+                        <p class="mt-2"><i class="fas fa-microphone-alt"></i> "Knowledge, Attitude, Practice, and Associated Factors of Early Childhood Development Health Workforce Toward Infant and Young Child Feeding in Public Health Centers of Addis Ababa, Ethiopia, 2026"</p>
+                        <div class="row mt-2">
+                            <div class="col-md-5"><i class="fas fa-user"></i> <strong>PI:</strong> Bamlaku Behailu (PHO)</div>
+                            <div class="col-md-7"><i class="fas fa-chalkboard"></i> <strong>Advisors:</strong> Mr. Mathewos M. (Asst. Prof), Mr. Yimer M.</div>
+                            <div class="col-md-5"><i class="fas fa-calendar-alt"></i> Study Year: 2026 | Started: May 27, 2026</div>
+                            <div class="col-md-7"><i class="fas fa-map-marker-alt"></i> Addis Ababa, Ethiopia</div>
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        <div id="liveDateTime" class="date-badge mb-2"></div>
+                        <i class="fas fa-chart-line fa-3x mt-2 opacity-75"></i>
+                        <div class="timeline-chip mt-2"><i class="far fa-clock"></i> Day <span id="daysSinceStart"></span> of collection</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DASHBOARD PANEL -->
+            <div id="dashboardPanel">
+                <div class="row g-3 mb-4" id="statsCards"></div>
+                <div class="row g-3 mb-4" id="qualSummaryDashboard"></div>
+                <div class="row g-4">
+                    <div class="col-md-6"><div class="card card-elegant p-3"><h5><i class="fas fa-chart-pie"></i> Overall Completion (Quant)</h5><canvas id="doughnutChart" height="180"></canvas></div></div>
+                    <div class="col-md-6"><div class="card card-elegant p-3"><h5><i class="fas fa-chart-bar"></i> Subcity Comparison</h5><canvas id="subcityBarChart" height="180"></canvas></div></div>
+                    <div class="col-12 mt-2"><div class="card card-elegant p-3"><h5><i class="fas fa-building"></i> Facility Progress (Top 8)</h5><canvas id="facilityBarChart" height="200"></canvas></div></div>
+                    <div class="col-md-5"><div class="card card-elegant p-3"><h5><i class="fas fa-chart-simple"></i> Mixed Methods Progress</h5><canvas id="mixedMethodsChart" height="180"></canvas></div></div>
+                    <div class="col-md-7"><div class="card card-elegant p-3"><h5><i class="fas fa-star-of-life"></i> Motivation Panel</h5><div id="motivationMessage" class="alert alert-success fs-5 fw-bold"></div><div class="progress" style="height:12px"><div id="globalProgressBarFill" class="progress-bar progress-bar-custom bg-success" style="width:0%"></div></div><div class="mt-2 text-end small" id="collectionSpeedHint"></div></div></div>
+                </div>
+            </div>
+
+            <!-- QUANTITATIVE DATA ENTRY PANEL -->
+            <div id="dataEntryPanel" style="display:none;">
+                <div class="card card-elegant p-4">
+                    <div class="d-flex justify-content-between flex-wrap"><h4><i class="fas fa-edit"></i> Facility Data Collection (Quant)</h4><div><input type="text" id="searchFacility" class="form-control" placeholder="🔍 Search facility..."></div></div>
+                    <div class="mt-2"><select id="subcityFilter" class="form-select w-auto"><option value="all">All Subcities</option></select></div>
+                    <div class="table-responsive mt-3" id="facilitiesTableContainer"></div>
+                    <div class="mt-3 d-flex gap-2 flex-wrap"><button id="exportExcelBtn" class="btn btn-success"><i class="fas fa-file-excel"></i> Export Excel</button><button id="exportPdfBtn" class="btn btn-danger"><i class="fas fa-file-pdf"></i> Export PDF</button><button id="printDashboardBtn" class="btn btn-secondary"><i class="fas fa-print"></i> Print</button></div>
+                </div>
+            </div>
+
+            <!-- QUALITATIVE TRACKER PANEL -->
+            <div id="qualitativePanel" style="display:none;">
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <div class="card card-elegant p-4 qual-card">
+                            <h4><i class="fas fa-user-friends"></i> In-Depth Interviews (IDI)</h4>
+                            <p>Target: <strong>15</strong> health workers | Collected: <span id="idiCollectedSpan">4</span></p>
+                            <div class="progress mb-2" style="height: 25px;"><div id="idiProgressFill" class="progress-bar bg-info" style="width: 26.7%;">4/15</div></div>
+                            <label class="form-label mt-2">Update collected count:</label>
+                            <input type="number" id="idiInput" class="form-control" value="4" min="0" max="15" step="1">
+                            <button id="updateIdiBtn" class="btn btn-primary mt-3"><i class="fas fa-save"></i> Update IDI progress</button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card card-elegant p-4 qual-card">
+                            <h4><i class="fas fa-chalkboard-user"></i> Key Informant Interviews (KII)</h4>
+                            <p>Target: <strong>8</strong> experts/supervisors | Collected: <span id="kiiCollectedSpan">4</span></p>
+                            <div class="progress mb-2" style="height: 25px;"><div id="kiiProgressFill" class="progress-bar bg-warning" style="width: 50%;">4/8</div></div>
+                            <label class="form-label mt-2">Update collected count:</label>
+                            <input type="number" id="kiiInput" class="form-control" value="4" min="0" max="8" step="1">
+                            <button id="updateKiiBtn" class="btn btn-primary mt-3"><i class="fas fa-save"></i> Update KII progress</button>
+                        </div>
+                    </div>
+                    <div class="col-12"><div class="card card-elegant p-3"><h5>📋 Qualitative Completion Summary</h5><canvas id="qualitativeOverallChart" height="120"></canvas></div></div>
+                </div>
+            </div>
+
+            <!-- RANKINGS PANEL -->
+            <div id="rankingsPanel" style="display:none;">
+                <div class="row">
+                    <div class="col-md-6"><div class="card card-elegant p-3"><h5>🏆 Top Performing Subcities</h5><div id="topSubcityRank"></div></div></div>
+                    <div class="col-md-6"><div class="card card-elegant p-3"><h5>🏆 Top Performing Facilities</h5><div id="topFacilityRank"></div></div></div>
+                </div>
+            </div>
+
+            <!-- HISTORY LOG PANEL -->
+            <div id="historyPanel" style="display:none;">
+                <div class="card card-elegant p-3"><h5><i class="fas fa-history"></i> Data Collection History Log</h5><div id="historyLogList" class="history-log"></div><button id="clearHistoryBtn" class="btn btn-sm btn-outline-danger mt-2">Clear Log</button></div>
+            </div>
+
+            <!-- Researcher Card & Footer -->
+            <div class="row mt-4">
+                <div class="col-md-6"><div class="card card-elegant p-3"><i class="fas fa-user-graduate fa-2x"></i><hr><strong>Principal Investigator:</strong> Bamlaku Behailu (PHO)<br><strong>Advisors:</strong> Mr. Mathewos M., Mr. Yimer M.<br><strong>Institution:</strong> Menelik II Medical and Health Science College<br><strong>Department:</strong> Public Health Nutrition</div></div>
+                <div class="col-md-6"><div class="card card-elegant p-3 text-center"><i class="fas fa-chart-line"></i> <strong>Overall Quantitative Completion</strong><div id="animatedCompletionPercent" class="display-4 fw-bold stat-number">0%</div><div class="mt-2">Target N=634 respondents</div></div></div>
+            </div>
+            <div class="footer-glass mt-4 p-3 text-center rounded-4"><small>Developed for Research Data Collection Monitoring • Real-Time Cloud Sync • Menelik II Medical and Health Science College • Department of Public Health Nutrition • Addis Ababa, Ethiopia • 2026</small></div>
+        </div>
+    </div>
+</div>
+<div class="scroll-top" id="scrollTopBtn"><i class="fas fa-arrow-up"></i></div>
+
+<script>
+    // ============================================
+    // 🔥 FIREBASE CONFIGURATION
+    // ============================================
+    const firebaseConfig = {
+        apiKey: "AIzaSyAIqER9_ImY56BleVx7Vh6i_m9Z4eGclxk",
+        authDomain: "research-dashboard-62176.firebaseapp.com",
+        projectId: "research-dashboard-62176",
+        storageBucket: "research-dashboard-62176.firebasestorage.app",
+        messagingSenderId: "150365108570",
+        appId: "1:150365108570:web:bb9fa76c3daa5bab88db63"
+    };
+    // ============================================
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    // DATA STRUCTURES
+    const facilitiesData = {
+        "Nifas Silk Lafto": { target: 209, facilities: { "Lebu":86,"Woreda 11":57,"Woreda 13":38,"Woreda 12":28 } },
+        "Addis Ketema": { target:150, facilities: { "Woreda 3":18,"Abebe Bikila":33,"Philipos":30,"Kolfe":24,"Felege Meles":23,"Addis Rae":22 } },
+        "Akaki Kality": { target:154, facilities: { "Akaki":50,"Gelan":46,"Kality":31,"Selam Fire":27 } },
+        "Yeka": { target:121, facilities: { "Kotebe":34,"Ankorcha":33,"Yeka Meselama":31,"Gurara":23 } }
+    };
+    
+    let collectedStorage = {};
+    let historyLog = [];
+    let idiCollected = 4;
+    let kiiCollected = 4;
+    const IDI_TARGET = 15;
+    const KII_TARGET = 8;
+    let isUpdatingFromCloud = false;
+
+    // Helper Functions
+    function getFacilityTarget(facilityName) {
+        for(let sub in facilitiesData) {
+            if(facilitiesData[sub].facilities[facilityName] !== undefined) return facilitiesData[sub].facilities[facilityName];
+        }
+        return 0;
+    }
+    
+    function getTotalTarget() { return 634; }
+    function getTotalCollected() { return Object.values(collectedStorage).reduce((a,b)=>a+b,0); }
+    function getRemaining() { return getTotalTarget() - getTotalCollected(); }
+    function getCompletionPercent() { return (getTotalCollected()/getTotalTarget())*100; }
+    
+    function getSubcityStats() {
+        let stats = {};
+        for(let sub in facilitiesData) {
+            let collectedSum = 0;
+            for(let fac in facilitiesData[sub].facilities) collectedSum += (collectedStorage[fac] || 0);
+            stats[sub] = { collected: collectedSum, target: facilitiesData[sub].target, percent: (collectedSum/facilitiesData[sub].target)*100 };
+        }
+        return stats;
+    }
+    
+    function getAllFacilitiesArray() {
+        let arr = [];
+        for(let sub in facilitiesData) {
+            for(let fac in facilitiesData[sub].facilities) {
+                let target = facilitiesData[sub].facilities[fac];
+                let collected = collectedStorage[fac] || 0;
+                arr.push({ name: fac, subcity: sub, target, collected, percent: (collected/target)*100, status: collected===0?"Not Started":collected>=target?"Completed":"In Progress" });
+            }
+        }
+        return arr;
+    }
+    
+    function getStatusIcon(status) {
+        if(status==="Not Started") return "🔴";
+        if(status==="In Progress") return "🟡";
+        return "🟢";
+    }
+    
+    function addHistory(message) {
+        historyLog.unshift({ timestamp: new Date().toLocaleString(), action: message });
+        if(historyLog.length > 50) historyLog.pop();
+        saveToLocal();
+        renderHistoryLog();
+    }
+    
+    // Firebase Sync Functions
+    async function saveToCloud() {
+        if (isUpdatingFromCloud) return;
+        try {
+            const quantData = {};
+            for (let fac in collectedStorage) quantData[fac] = collectedStorage[fac];
+            await db.collection("research").doc("quantitative").set(quantData);
+            await db.collection("research").doc("qualitative").set({ idi: idiCollected, kii: kiiCollected });
+            await db.collection("research").doc("history").set({ logs: historyLog.slice(0,50) });
+            document.getElementById("syncStatusText").innerHTML = "🟢 Cloud Synced";
+        } catch(e) {
+            console.error("Sync error:", e);
+            document.getElementById("syncStatusText").innerHTML = "🔴 Offline";
+        }
+    }
+    
+    function saveToLocal() {
+        localStorage.setItem("ecd_quant_collected", JSON.stringify(collectedStorage));
+        localStorage.setItem("ecd_history_log", JSON.stringify(historyLog.slice(-50)));
+        localStorage.setItem("ecd_idi", idiCollected);
+        localStorage.setItem("ecd_kii", kiiCollected);
+    }
+    
+    function loadFromLocalStorage() {
+        const savedQuant = localStorage.getItem("ecd_quant_collected");
+        if(savedQuant) collectedStorage = JSON.parse(savedQuant);
+        const savedHist = localStorage.getItem("ecd_history_log");
+        if(savedHist) historyLog = JSON.parse(savedHist);
+        const savedIdi = localStorage.getItem("ecd_idi");
+        if(savedIdi !== null) idiCollected = parseInt(savedIdi);
+        const savedKii = localStorage.getItem("ecd_kii");
+        if(savedKii !== null) kiiCollected = parseInt(savedKii);
+        
+        for(let sub in facilitiesData) {
+            for(let fac in facilitiesData[sub].facilities) {
+                if(collectedStorage[fac] === undefined) collectedStorage[fac] = 0;
+            }
+        }
+        if(historyLog.length === 0) addHistory("🚀 Dashboard initialized — data collection started May 27, 2026");
+        saveToLocal();
+    }
+    
+    async function updateCollected(facility, newVal) {
+        let old = collectedStorage[facility] || 0;
+        let num = Math.min(Math.max(0, parseInt(newVal) || 0), getFacilityTarget(facility));
+        collectedStorage[facility] = num;
+        if(old !== num) addHistory(`📊 ${facility}: ${old} → ${num} respondents`);
+        saveToLocal();
+        refreshAllUI();
+        await saveToCloud();
+    }
+    
+    async function updateQualitative() {
+        saveToLocal();
+        refreshAllUI();
+        await saveToCloud();
+        addHistory(`🎙️ IDI updated to ${idiCollected}/${IDI_TARGET} | KII updated to ${kiiCollected}/${KII_TARGET}`);
+    }
+    
+    // Real-time listeners
+    function setupRealtimeListeners() {
+        db.collection("research").doc("quantitative").onSnapshot((doc) => {
+            if (doc.exists && !isUpdatingFromCloud) {
+                isUpdatingFromCloud = true;
+                const data = doc.data();
+                for (let fac in data) {
+                    if (collectedStorage[fac] !== undefined) collectedStorage[fac] = data[fac];
+                }
+                saveToLocal();
+                refreshAllUI();
+                isUpdatingFromCloud = false;
+            }
+        });
+        
+        db.collection("research").doc("qualitative").onSnapshot((doc) => {
+            if (doc.exists && !isUpdatingFromCloud) {
+                isUpdatingFromCloud = true;
+                idiCollected = doc.data().idi || 4;
+                kiiCollected = doc.data().kii || 4;
+                saveToLocal();
+                refreshAllUI();
+                isUpdatingFromCloud = false;
+            }
+        });
+    }
+    
+    // UI Rendering
+    function renderDashboardStats() {
+        let total = getTotalCollected(), remain = getRemaining(), percent = getCompletionPercent();
+        document.getElementById("statsCards").innerHTML = `
+            <div class="col-md-3"><div class="card card-elegant p-3 text-center"><i class="fas fa-bullseye fa-2x text-primary"></i><div class="stat-number">634</div><span>Total Target</span></div></div>
+            <div class="col-md-3"><div class="card card-elegant p-3 text-center"><i class="fas fa-check-circle fa-2x text-success"></i><div class="stat-number">${total}</div><span>Collected</span></div></div>
+            <div class="col-md-3"><div class="card card-elegant p-3 text-center"><i class="fas fa-hourglass-half fa-2x text-warning"></i><div class="stat-number">${remain}</div><span>Remaining</span></div></div>
+            <div class="col-md-3"><div class="card card-elegant p-3 text-center"><i class="fas fa-percent fa-2x text-info"></i><div class="stat-number">${percent.toFixed(1)}%</div><span>Completion</span></div></div>
+        `;
+        
+        let motText = percent<25?"🌱 Research journey has begun.":percent<50?"📈 Good progress. Keep collecting.":percent<75?"🔥 Excellent work. More than halfway done.":percent<100?"🎯 Outstanding! Completion within reach.":"🏆 Congratulations! Quantitative data collection completed successfully.";
+        document.getElementById("motivationMessage").innerHTML = `<i class="fas fa-comment-dots"></i> ${motText}`;
+        document.getElementById("globalProgressBarFill").style.width = `${percent}%`;
+        document.getElementById("animatedCompletionPercent").innerText = `${percent.toFixed(1)}%`;
+        
+        let daysSince = Math.max(0, Math.floor((new Date() - new Date(2026, 4, 27)) / (1000*60*60*24)));
+        document.getElementById("daysSinceStart").innerText = daysSince;
+        document.getElementById("collectionSpeedHint").innerHTML = `📆 Avg. ${(total/(daysSince+0.01)).toFixed(1)} respondents/day since May 27`;
+        
+        let idiPerc = (idiCollected/IDI_TARGET)*100, kiiPerc = (kiiCollected/KII_TARGET)*100;
+        document.getElementById("qualSummaryDashboard").innerHTML = `
+            <div class="col-md-6"><div class="card card-elegant p-2"><i class="fas fa-user-voice"></i> <strong>In-Depth Interviews</strong> <br> ${idiCollected}/${IDI_TARGET} (${idiPerc.toFixed(0)}%) <div class="progress mt-1"><div class="progress-bar bg-info" style="width:${idiPerc}%"></div></div></div></div>
+            <div class="col-md-6"><div class="card card-elegant p-2"><i class="fas fa-chalkboard-user"></i> <strong>Key Informant Interviews</strong> <br> ${kiiCollected}/${KII_TARGET} (${kiiPerc.toFixed(0)}%) <div class="progress mt-1"><div class="progress-bar bg-warning" style="width:${kiiPerc}%"></div></div></div></div>
+        `;
+        updateCharts();
+        updateRankings();
+    }
+    
+    let doughnutChart, subcityBarChart, facilityBarChart, mixedChart, qualOverallChart;
+    
+    function initCharts() {
+        doughnutChart = new Chart(document.getElementById('doughnutChart'), { type: 'doughnut', data: { labels: ['Collected','Remaining'], datasets: [{ data: [0,0], backgroundColor: ['#1f6e43','#dddddd'] }] } });
+        subcityBarChart = new Chart(document.getElementById('subcityBarChart'), { type: 'bar', data: { labels: [], datasets: [{ label: 'Completion %', data: [], backgroundColor: '#2c7a5e' }] } });
+        facilityBarChart = new Chart(document.getElementById('facilityBarChart'), { type: 'bar', data: { labels: [], datasets: [{ label: 'Progress %', data: [], backgroundColor: '#e9b35f' }] } });
+        mixedChart = new Chart(document.getElementById('mixedMethodsChart'), { type: 'pie', data: { labels: ['Quant Collected', 'IDI Progress', 'KII Progress'], datasets: [{ data: [0,0,0], backgroundColor: ['#2c7a5e','#ffae42','#f4a261'] }] } });
+        qualOverallChart = new Chart(document.getElementById('qualitativeOverallChart'), { type: 'bar', data: { labels: ['IDI', 'KII'], datasets: [{ label: 'Completion %', data: [0,0], backgroundColor: ['#ffae42','#f4a261'] }] } });
+    }
+    
+    function updateCharts() {
+        let collected = getTotalCollected(), remaining = getRemaining();
+        doughnutChart.data.datasets[0].data = [collected, remaining]; doughnutChart.update();
+        let subStats = getSubcityStats(); let subLabels = Object.keys(subStats); let subPercents = subLabels.map(s=>subStats[s].percent);
+        subcityBarChart.data.labels = subLabels; subcityBarChart.data.datasets[0].data = subPercents; subcityBarChart.update();
+        let facilities = getAllFacilitiesArray().sort((a,b)=>b.percent-a.percent).slice(0,8);
+        facilityBarChart.data.labels = facilities.map(f=>f.name); facilityBarChart.data.datasets[0].data = facilities.map(f=>f.percent); facilityBarChart.update();
+        let idiPercent = (idiCollected/IDI_TARGET)*100, kiiPercent = (kiiCollected/KII_TARGET)*100;
+        mixedChart.data.datasets[0].data = [getTotalCollected(), idiCollected*5, kiiCollected*5]; mixedChart.update();
+        qualOverallChart.data.datasets[0].data = [idiPercent, kiiPercent]; qualOverallChart.update();
+    }
+    
+    function renderFacilitiesTable(filterSub="all", searchTerm="") {
+        let allFac = getAllFacilitiesArray();
+        if(filterSub !== "all") allFac = allFac.filter(f=>f.subcity === filterSub);
+        if(searchTerm) allFac = allFac.filter(f=>f.name.toLowerCase().includes(searchTerm.toLowerCase()));
+        let html = `<table class="table table-striped table-hover"><thead><tr><th>Facility</th><th>Subcity</th><th>Target</th><th>Collected</th><th>Remaining</th><th>%</th><th>Progress</th><th>Status</th></tr></thead><tbody>`;
+        for(let f of allFac) {
+            let remainingF = f.target - f.collected;
+            html += `<tr><td><strong>${f.name}</strong></td><td>${f.subcity}</td><td>${f.target}</td><td><input type="number" class="form-control form-control-sm collected-input" data-facility="${f.name}" value="${f.collected}" style="width:100px"></td><td>${remainingF}</td><td>${f.percent.toFixed(1)}%</td><td><div class="progress" style="height:8px"><div class="progress-bar bg-success" style="width:${f.percent}%"></div></div></td><td>${getStatusIcon(f.status)} ${f.status}</td></tr>`;
+        }
+        html += `</tbody></table>`;
+        document.getElementById("facilitiesTableContainer").innerHTML = html;
+        document.querySelectorAll(".collected-input").forEach(inp => {
+            inp.addEventListener("change", (e) => { updateCollected(e.target.dataset.facility, e.target.value); });
+        });
+    }
+    
+    function updateRankings() {
+        let subStats = getSubcityStats();
+        let subArr = Object.entries(subStats).map(([k,v])=>({name:k, percent:v.percent})).sort((a,b)=>b.percent-a.percent).slice(0,3);
+        let medalHtml = `<ol class="list-unstyled">${subArr.map((s,idx)=>`<li><i class="fas fa-medal ${idx===0?'gold-text':idx===1?'silver-text':'bronze-text'}"></i> <strong>${s.name}</strong> ${s.percent.toFixed(1)}%</li>`).join('')}</ol>`;
+        document.getElementById("topSubcityRank").innerHTML = medalHtml;
+        let facilities = getAllFacilitiesArray().sort((a,b)=>b.percent-a.percent).slice(0,3);
+        let facMedal = facilities.map((f,idx)=>`<li><i class="fas fa-medal ${idx===0?'gold-text':idx===1?'silver-text':'bronze-text'}"></i> ${f.name} (${f.percent.toFixed(1)}%)</li>`).join('');
+        document.getElementById("topFacilityRank").innerHTML = `<ul class="list-unstyled">${facMedal}</ul>`;
+    }
+    
+    function renderHistoryLog() {
+        document.getElementById("historyLogList").innerHTML = historyLog.slice(0,30).map(h=>`<div><i class="fas fa-clock"></i> ${h.timestamp} → ${h.action}</div>`).join('') || "<div>No actions</div>";
+    }
+    
+    function refreshAllUI() {
+        renderDashboardStats();
+        if(document.getElementById("dataEntryPanel").style.display !== "none") {
+            renderFacilitiesTable(document.getElementById("subcityFilter")?.value || "all", document.getElementById("searchFacility")?.value || "");
+        }
+        updateRankings();
+        saveToLocal();
+    }
+    
+    function populateSubcityFilter() {
+        let subSelect = document.getElementById("subcityFilter");
+        subSelect.innerHTML = '<option value="all">All Subcities</option>';
+        for(let sub in facilitiesData) subSelect.innerHTML += `<option value="${sub}">${sub}</option>`;
+        subSelect.onchange = () => { renderFacilitiesTable(subSelect.value, document.getElementById("searchFacility").value); };
+    }
+    
+    function updateDateTime() {
+        document.getElementById("liveDateTime").innerHTML = new Date().toLocaleString();
+        setInterval(()=>{document.getElementById("liveDateTime").innerHTML = new Date().toLocaleString();},1000);
+    }
+    
+    // Event Listeners
+    document.getElementById("updateIdiBtn")?.addEventListener("click", async () => {
+        let v = parseInt(document.getElementById("idiInput").value);
+        if(!isNaN(v) && v>=0 && v<=IDI_TARGET) {
+            idiCollected = v;
+            document.getElementById("idiCollectedSpan").innerText = idiCollected;
+            document.getElementById("idiProgressFill").style.width = `${(idiCollected/IDI_TARGET)*100}%`;
+            document.getElementById("idiProgressFill").innerText = `${idiCollected}/${IDI_TARGET}`;
+            await updateQualitative();
+        }
+    });
+    
+    document.getElementById("updateKiiBtn")?.addEventListener("click", async () => {
+        let v = parseInt(document.getElementById("kiiInput").value);
+        if(!isNaN(v) && v>=0 && v<=KII_TARGET) {
+            kiiCollected = v;
+            document.getElementById("kiiCollectedSpan").innerText = kiiCollected;
+            document.getElementById("kiiProgressFill").style.width = `${(kiiCollected/KII_TARGET)*100}%`;
+            document.getElementById("kiiProgressFill").innerText = `${kiiCollected}/${KII_TARGET}`;
+            await updateQualitative();
+        }
+    });
+    
+    document.getElementById("exportExcelBtn")?.addEventListener("click", () => {
+        let rows = getAllFacilitiesArray().map(f=>({Facility:f.name, Subcity:f.subcity, Target:f.target, Collected:f.collected, Remaining:f.target-f.collected, CompletionPercent:f.percent.toFixed(1)+"%", Status:f.status}));
+        let ws = XLSX.utils.json_to_sheet(rows);
+        let wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Quantitative");
+        XLSX.writeFile(wb, `ECD_Quant_${new Date().toISOString().slice(0,19)}.xlsx`);
+        addHistory("Exported to Excel");
+    });
+    
+    document.getElementById("exportPdfBtn")?.addEventListener("click", () => {
+        html2pdf().from(document.getElementById("dataEntryPanel")).save();
+        addHistory("PDF Exported");
+    });
+    
+    document.getElementById("printDashboardBtn")?.addEventListener("click", () => { window.print(); });
+    document.getElementById("clearHistoryBtn")?.addEventListener("click", () => { historyLog = []; addHistory("History cleared"); renderHistoryLog(); saveToCloud(); });
+    document.getElementById("darkModeToggle")?.addEventListener("click", () => { document.body.classList.toggle("dark-mode"); });
+    document.getElementById("scrollTopBtn")?.addEventListener("click", () => { window.scrollTo({top:0,behavior:'smooth'}); });
+    
+    // Navigation
+    document.querySelectorAll("[data-section]").forEach(link => {
+        link.addEventListener("click", (e) => {
+            e.preventDefault();
+            let sec = link.dataset.section;
+            document.getElementById("dashboardPanel").style.display = sec==="dashboard"?"block":"none";
+            document.getElementById("dataEntryPanel").style.display = sec==="data-entry"?"block":"none";
+            document.getElementById("qualitativePanel").style.display = sec==="qualitative"?"block":"none";
+            document.getElementById("rankingsPanel").style.display = sec==="rankings"?"block":"none";
+            document.getElementById("historyPanel").style.display = sec==="history"?"block":"none";
+            if(sec==="data-entry") {
+                populateSubcityFilter();
+                renderFacilitiesTable("all","");
+                document.getElementById("searchFacility").addEventListener("input", () => {
+                    renderFacilitiesTable(document.getElementById("subcityFilter").value, document.getElementById("searchFacility").value);
+                });
+            }
+            if(sec==="qualitative") {
+                document.getElementById("idiCollectedSpan").innerText = idiCollected;
+                document.getElementById("kiiCollectedSpan").innerText = kiiCollected;
+                document.getElementById("idiProgressFill").style.width = `${(idiCollected/IDI_TARGET)*100}%`;
+                document.getElementById("idiProgressFill").innerText = `${idiCollected}/${IDI_TARGET}`;
+                document.getElementById("kiiProgressFill").style.width = `${(kiiCollected/KII_TARGET)*100}%`;
+                document.getElementById("kiiProgressFill").innerText = `${kiiCollected}/${KII_TARGET}`;
+                updateCharts();
+            }
+            if(sec==="history") renderHistoryLog();
+            if(sec==="rankings") updateRankings();
+        });
+    });
+    
+    // Initialize
+    loadFromLocalStorage();
+    initCharts();
+    refreshAllUI();
+    updateDateTime();
+    populateSubcityFilter();
+    renderHistoryLog();
+    setupRealtimeListeners();
+    setTimeout(() => saveToCloud(), 1000);
+</script>
+</body>
+</html>
